@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>گیرنده صفحه</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #2196F3 0%, #0d47a1 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        .container {
+            background: white;
+            border-radius: 20px;
+            padding: 40px;
+            max-width: 700px;
+            width: 100%;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            text-align: center;
+        }
+        h1 {
+            color: #333;
+            font-size: 28px;
+            margin-bottom: 10px;
+        }
+        .subtitle {
+            color: #666;
+            margin-bottom: 30px;
+        }
+        .btn-connect {
+            background: #2196F3;
+            color: white;
+            border: none;
+            padding: 16px 40px;
+            font-size: 20px;
+            border-radius: 50px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-weight: bold;
+            box-shadow: 0 4px 15px rgba(33, 150, 243, 0.4);
+            margin: 10px 0;
+            width: 100%;
+            max-width: 300px;
+        }
+        .btn-connect:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(33, 150, 243, 0.6);
+        }
+        .btn-connect:active {
+            transform: translateY(0);
+        }
+        .btn-connect:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            box-shadow: none;
+        }
+        #status {
+            margin: 20px 0;
+            padding: 15px;
+            border-radius: 12px;
+            font-size: 16px;
+            min-height: 60px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #f8f9fa;
+            border-right: 4px solid #2196F3;
+        }
+        #status.waiting {
+            border-right-color: #ff9800;
+            background: #fff8e1;
+        }
+        #status.success {
+            border-right-color: #4CAF50;
+            background: #e8f5e9;
+        }
+        #status.error {
+            border-right-color: #f44336;
+            background: #ffebee;
+        }
+        #status.disconnected {
+            border-right-color: #9e9e9e;
+            background: #f5f5f5;
+        }
+        video {
+            width: 100%;
+            max-width: 600px;
+            border-radius: 12px;
+            border: 2px solid #ddd;
+            margin-top: 20px;
+            background: #000;
+            display: none;
+            min-height: 200px;
+        }
+        video.active {
+            display: block;
+        }
+        .info-box {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 12px;
+            margin-top: 20px;
+            font-size: 14px;
+            color: #0d47a1;
+            text-align: right;
+        }
+        .info-box strong {
+            color: #0d47a1;
+        }
+        .connection-status {
+            font-size: 14px;
+            color: #888;
+            margin-top: 15px;
+        }
+        .connection-status .dot {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            margin-left: 8px;
+        }
+        .connection-status .dot.green {
+            background: #4CAF50;
+        }
+        .connection-status .dot.red {
+            background: #f44336;
+        }
+        .connection-status .dot.yellow {
+            background: #ff9800;
+        }
+        .no-sender {
+            background: #fff3e0;
+            padding: 15px;
+            border-radius: 12px;
+            margin-top: 10px;
+            color: #e65100;
+            display: none;
+        }
+        .no-sender.show {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>👀 گیرنده صفحه</h1>
+    <p class="subtitle">صفحه فرستنده را تماشا کنید</p>
+    
+    <button id="connectBtn" class="btn-connect" onclick="connectToSender()">
+        🔗 اتصال به فرستنده
+    </button>
+    
+    <div id="status">⏳ در حال اتصال به سرور...</div>
+    
+    <video id="remoteVideo" autoplay></video>
+    
+    <div class="no-sender" id="noSenderMsg">
+        ⚠️ هیچ فرستنده‌ای در دسترس نیست. ابتدا صفحه فرستنده را باز کنید.
+    </div>
+    
+    <div class="info-box">
+        <strong>📌 نکته:</strong> برای مشاهده صفحه، ابتدا فرستنده باید اشتراک‌گذاری را شروع کند.
+    </div>
+    
+    <div class="connection-status" id="connectionStatus">
+        <span class="dot yellow" id="statusDot"></span>
+        <span id="statusText">در حال اتصال...</span>
+    </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+    // ===== متغیرها =====
+    const socket = io();
+    let peerConnection = null;
+    let senderId = null;
+    let isConnected = false;
+
+    // ===== المان‌های DOM =====
+    const statusEl = document.getElementById('status');
+    const videoEl = document.getElementById('remoteVideo');
+    const connectBtn = document.getElementById('connectBtn');
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    const noSenderMsg = document.getElementById('noSenderMsg');
+
+    // ===== تنظیمات WebRTC =====
+    const configuration = {
+        iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' }
+        ]
+    };
+
+    // ===== به‌روزرسانی وضعیت =====
+    function updateStatus(message, type = '') {
+        statusEl.textContent = message;
+        statusEl.className = type;
+    }
+
+    function updateConnectionStatus(text, color) {
+        statusText.textContent = text;
+        statusDot.className = 'dot ' + color;
+    }
+
+    // ===== اتصال به سرور =====
+    socket.on('connect', () => {
+        isConnected = true;
+        updateStatus('✅ به سرور متصل شدید', 'success');
+        updateConnectionStatus('متصل به سرور', 'green');
+        connectBtn.disabled = false;
+        console.log('✅ به سرور متصل شد، Socket ID:', socket.id);
+    });
+
+    socket.on('disconnect', () => {
+        isConnected = false;
+        updateStatus('❌ ارتباط با سرور قطع شد', 'disconnected');
+        updateConnectionStatus('قطع از سرور', 'red');
+        connectBtn.disabled = true;
+        console.log('❌ از سرور قطع شد');
+    });
+
+    socket.on('connect_error', (err) => {
+        updateStatus('❌ خطا در اتصال به سرور! مطمئن شوید سرور روشن است.', 'error');
+        updateConnectionStatus('خطا در اتصال', 'red');
+        console.error('خطای اتصال:', err);
+    });
+
+    // ===== فرستنده آماده است =====
+    socket.on('sender-available', (id) => {
+        senderId = id;
+        updateStatus('🔵 فرستنده پیدا شد! روی دکمه کلیک کنید.', 'success');
+        updateConnectionStatus('فرستنده پیدا شد', 'green');
+        connectBtn.disabled = false;
+        noSenderMsg.classList.remove('show');
+        console.log('🔵 فرستنده پیدا شد:', id);
+    });
+
+    // ===== دریافت سیگنال‌ها =====
+    socket.on('webrtc-signal', async (data) => {
+        try {
+            const signal = data.signal;
+            console.log('📨 سیگنال دریافت شد:', signal.type);
+            
+            if (signal.type === 'offer') {
+                if (!peerConnection) {
+                    peerConnection = new RTCPeerConnection(configuration);
+                    
+                    peerConnection.ontrack = (event) => {
+                        videoEl.srcObject = event.streams[0];
+                        videoEl.classList.add('active');
+                        updateStatus('🟢 دریافت صفحه!', 'success');
+                        updateConnectionStatus('در حال دریافت', 'green');
+                        console.log('✅ دریافت ویدیو شروع شد');
+                    };
+
+                    peerConnection.onicecandidate = (event) => {
+                        if (event.candidate) {
+                            socket.emit('webrtc-signal', {
+                                targetId: senderId,
+                                signal: { type: 'candidate', candidate: event.candidate }
+                            });
+                        }
+                    };
+                }
+                
+                await peerConnection.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+                const answer = await peerConnection.createAnswer();
+                await peerConnection.setLocalDescription(answer);
+                
+                socket.emit('webrtc-signal', {
+                    targetId: senderId,
+                    signal: { type: 'answer', sdp: answer }
+                });
+                
+                updateStatus('🔄 در حال دریافت صفحه...', 'waiting');
+                
+            } else if (signal.type === 'candidate') {
+                if (peerConnection) {
+                    await peerConnection.addIceCandidate(new RTCIceCandidate(signal.candidate));
+                }
+            }
+        } catch (err) {
+            console.error('خطا در پردازش سیگنال:', err);
+            updateStatus('❌ خطا: ' + err.message, 'error');
+        }
+    });
+
+    // ===== اتصال به فرستنده =====
+    async function connectToSender() {
+        if (!isConnected) {
+            alert('لطفاً ابتدا به سرور متصل شوید!');
+            return;
+        }
+
+        if (!senderId) {
+            noSenderMsg.classList.add('show');
+            updateStatus('⚠️ هیچ فرستنده‌ای در دسترس نیست!', 'error');
+            return;
+        }
+
+        updateStatus('🔄 در حال برقراری ارتباط...', 'waiting');
+        updateConnectionStatus('در حال اتصال', 'yellow');
+        connectBtn.disabled = true;
+        noSenderMsg.classList.remove('show');
+
+        try {
+            socket.emit('receiver-request', senderId);
+            console.log('📤 درخواست اتصال به فرستنده:', senderId);
+        } catch (err) {
+            updateStatus('❌ خطا: ' + err.message, 'error');
+            connectBtn.disabled = false;
+        }
+    }
+
+    // ===== پیام راهنما در کنسول =====
+    console.log('👀 گیرنده صفحه آماده است!');
+    console.log('🌐 آدرس: http://localhost:3000/receiver.html');
+    console.log('📌 منتظر پیدا شدن فرستنده باشید...');
+</script>
+
+</body>
+</html>
